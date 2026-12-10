@@ -4,8 +4,8 @@
 
 재고·분류·요리 화면이 하는 일을 JSON으로 노출한다. 새 기능을 만들지 않고 화면과 같은 서비스
 (`FoodRegistrationService`, `ItemEditService`, `FoodQuantityService`, `FoodDeleteService`,
-`FoodCategoryService`, `CookingService`)를 호출하므로 분류 필수 규칙, 수량 분리, 소유권,
-요리 재료 차감이 화면과 똑같이 동작한다.
+`FoodCategoryService`, `CookingService`)와 이력 조회(`HistoryDao`)를 호출하므로 분류 필수 규칙,
+수량 분리, 소유권, 요리 재료 차감, 이력 표시 규칙이 화면과 똑같이 동작한다.
 
 - 모든 본문은 JSON이다. 날짜는 `yyyy-MM-dd`, 시각은 Asia/Seoul 오프셋이 붙은 ISO-8601
   (예: `2026-12-10T11:06:25+09:00`)이다.
@@ -102,6 +102,55 @@ Render에서는 대시보드의 Environment에 두 값을 넣고 재배포해야
 ```
 
 `quantity.version`은 수량 처리 요청에, `lastHistoryId`는 취소에 쓴다.
+
+### `GET /api/v1/inventory/{id}/history`
+
+그 구매 항목의 이력 전부를 **최신 순**으로 준다. 쿼리 파라미터는 없다.
+종료(`DEPLETED`)된 항목도 같은 경로로 볼 수 있다.
+
+```json
+{
+  "itemId": 12, "masterId": 7, "foodName": "우유", "status": "ACTIVE", "asOf": "2026-12-10",
+  "quantity": {"version": 2, "cancellable": true, "lastHistoryId": 41, "lastAction": "CONSUME"},
+  "events": [
+    {"historyId": 41, "action": "CONSUME", "actionLabel": "소비",
+     "occurredAt": "2026-12-10T20:12:33+09:00", "foodName": "우유", "summary": "모두 다 소비했어",
+     "quantityText": "1개", "changeText": "-1개", "remainingText": "0개", "note": null,
+     "storageBefore": "FRIDGE", "storageBeforeLabel": "냉장실",
+     "storageAfter": "FRIDGE", "storageAfterLabel": "냉장실",
+     "changes": [{"label": "수량", "value": "1개 → 0개"}],
+     "cookingId": null, "cancellable": true, "merge": null},
+    {"historyId": 40, "action": "UPDATE", "actionLabel": "수정",
+     "occurredAt": "2026-12-10T19:40:02+09:00", "foodName": "우유", "summary": "보관 위치: 냉장실 → 냉동실",
+     "quantityText": "1개", "changeText": null, "remainingText": null, "note": null,
+     "storageBefore": "FRIDGE", "storageBeforeLabel": "냉장실",
+     "storageAfter": "FREEZER", "storageAfterLabel": "냉동실",
+     "changes": [{"label": "보관 위치", "value": "냉장실 → 냉동실"}],
+     "cookingId": null, "cancellable": false, "merge": null},
+    {"historyId": 12, "action": "CREATE", "actionLabel": "등록",
+     "occurredAt": "2026-12-10T11:00:00+09:00", "foodName": "우유", "summary": "등록했어",
+     "quantityText": "2개", "changeText": null, "remainingText": null, "note": null,
+     "storageBefore": null, "storageBeforeLabel": null,
+     "storageAfter": "FRIDGE", "storageAfterLabel": "냉장실",
+     "changes": [{"label": "수량", "value": "2개"}, {"label": "보관 위치", "value": "냉장실"}],
+     "cookingId": null, "cancellable": false, "merge": null}
+  ]
+}
+```
+
+- `action`은 `CREATE`|`UPDATE`|`CONSUME`|`DISCARD`|`CANCEL`|`FREEZE`|`MOVE`|`MERGE`|`SPLIT_OUT`|`SPLIT_IN`|`COOK_OUT`|`COOK_IN`이고
+  `actionLabel`은 화면의 배지와 같은 한국어다(분리는 `분리`, 요리는 `요리`, 병합은 `병합`).
+- `changeText`·`remainingText`·`note`는 수량을 바꾼 기록에만 있다. `note`는 미개봉 수량을
+  나누거나 합쳤을 때의 설명이다.
+- `changes`는 화면의 상세 필드와 같은 이름·값이다(수량, 보관 위치, 유통기한, 메모, 분류 등).
+- `summary`는 화면의 홈 목록에 쓰는 한 줄 요약이다(예: `모두 다 소비했어`, `수정한 정보 2건`).
+- `cancellable`은 **그 기록을 지금 취소할 수 있는지**다. 가장 최근 수량 처리이고 그 뒤에 수량·보관
+  정보가 바뀌지 않았을 때만 `true`다(상세의 `quantity.cancellable`과 같은 규칙). 취소는
+  `POST /api/v1/inventory/{id}/quantity`에 `action: CANCEL`과 `historyId`로 보낸다.
+- `merge`는 병합 기록일 때 `{fromName, toName, targetId}`이고 아니면 `null`이다.
+- `cookingId`가 있으면 `GET /api/v1/cooking/{id}`로 요리 기록을 볼 수 있다.
+- 화면의 히스토리 목록은 간결하게 하려고 분리·요리로 생긴 내부 행 일부를 감추지만, 이 API는 항목
+  하나에 일어난 일을 모두 준다.
 
 ### `POST /api/v1/inventory`
 
@@ -226,4 +275,5 @@ Render에서는 대시보드의 Environment에 두 값을 넣고 재배포해야
 ## 범위 밖
 
 - 요리 수량 정정(`/cooking/{id}/correct`)과 요리 기록 취소·삭제는 이번 API에 없다.
-- 엑셀 일괄 등록, 이동·분리·합치기의 목록 동작, 이력 조회·검색, 관리자 오류 로그는 화면에만 있다.
+- 엑셀 일괄 등록, 이동·분리·합치기의 목록 동작, 이력 **검색**(기간·음식명 조건, 전체 히스토리 목록),
+  관리자 오류 로그는 화면에만 있다. 항목 하나의 이력은 `GET /api/v1/inventory/{id}/history`로 볼 수 있다.

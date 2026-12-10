@@ -5,9 +5,13 @@ import com.euiseon.friger.common.type.FreezeType;
 import com.euiseon.friger.common.type.StorageType;
 import com.euiseon.friger.cooking.CookingForm;
 import com.euiseon.friger.cooking.CookingService;
+import com.euiseon.friger.history.dao.HistoryDao;
+import com.euiseon.friger.history.dto.HistoryEntry;
 import com.euiseon.friger.inventory.dao.FoodMasterDao;
+import com.euiseon.friger.inventory.dao.QuantityChange;
 import com.euiseon.friger.inventory.entity.FoodItem;
 import com.euiseon.friger.inventory.entity.FoodMaster;
+import com.euiseon.friger.inventory.exception.FoodNotFoundException;
 import com.euiseon.friger.inventory.service.FoodCategoryService;
 import com.euiseon.friger.inventory.service.FoodMasterService;
 import com.euiseon.friger.inventory.service.FoodQuantityService;
@@ -32,17 +36,19 @@ public class ApiViewFactory {
     private final FoodCategoryService categories;
     private final FoodQuantityService quantities;
     private final CookingService cooking;
+    private final HistoryDao history;
     private final Clock clock;
 
     public ApiViewFactory(InventoryService inventory, FoodMasterService masters, FoodMasterDao masterDao,
                           FoodCategoryService categories, FoodQuantityService quantities, CookingService cooking,
-                          Clock clock) {
+                          HistoryDao history, Clock clock) {
         this.inventory = inventory;
         this.masters = masters;
         this.masterDao = masterDao;
         this.categories = categories;
         this.quantities = quantities;
         this.cooking = cooking;
+        this.history = history;
         this.clock = clock;
     }
 
@@ -103,6 +109,50 @@ public class ApiViewFactory {
         FoodItem item = inventory.findById(id);
         FoodMaster master = masters.find(masters.masterId(id));
         return new ApiViews.ItemDetail(item(item, master, registrationQuantity(item)), master(master), quantity(item));
+    }
+
+    /**
+     * 한 구매 항목의 전체 이력. 표시 규칙은 히스토리 화면과 같은 HistoryEntry를 쓰고,
+     * 수량을 바꾼 기록에는 상세 화면의 수량 이력과 같은 변화량·잔량·분리 문구를 더한다.
+     */
+    public ApiViews.HistoryList itemHistory(long id) {
+        FoodItem item = inventory.findById(id);
+        if (item == null) throw new FoodNotFoundException(id);
+        long masterId = masters.masterId(id);
+        Map<Long, QuantityChange> quantityChanges = quantities.history(id).stream()
+                .collect(Collectors.toMap(QuantityChange::historyId, Function.identity(), (first, second) -> first));
+        var quantity = quantity(item);
+        List<ApiViews.HistoryEvent> events = history.findForItem(id).stream()
+                .map(entry -> historyEvent(entry, quantityChanges.get(entry.historyId()),
+                        quantity.cancellable(), quantity.lastHistoryId()))
+                .toList();
+        return new ApiViews.HistoryList(id, masterId, item.foodName(),
+                item.status() == null ? null : item.status().name(), LocalDate.now(clock), quantity, events);
+    }
+
+    private ApiViews.HistoryEvent historyEvent(HistoryEntry entry, QuantityChange change,
+                                               boolean cancellable, Long lastHistoryId) {
+        return new ApiViews.HistoryEvent(
+                entry.historyId(),
+                entry.actionType() == null ? "MERGE" : entry.actionType().name(),
+                entry.actionLabel(),
+                entry.createdAt(),
+                entry.displayFoodName(),
+                entry.homeSummary(),
+                entry.quantityText(),
+                change == null ? null : change.changeQuantity(),
+                change == null ? null : change.remainingQuantity(),
+                change == null ? null : change.separationDescription(),
+                entry.previousStorageType() == null ? null : entry.previousStorageType().name(),
+                storageLabel(entry.previousStorageType()),
+                entry.newStorageType() == null ? null : entry.newStorageType().name(),
+                storageLabel(entry.newStorageType()),
+                entry.detailFields().stream()
+                        .map(field -> new ApiViews.HistoryChange(field.label(), field.value())).toList(),
+                entry.cookingId(),
+                entry.historyId() != null && cancellable && entry.historyId().equals(lastHistoryId),
+                entry.isMerge() ? new ApiViews.HistoryMerge(entry.mergedFromName(), entry.mergedIntoName(),
+                        entry.mergedTargetId()) : null);
     }
 
     public ApiViews.Catalog catalog() {

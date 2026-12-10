@@ -67,6 +67,36 @@
         ORDER BY created_at DESC, event_order DESC, history_id DESC NULLS LAST, event_key DESC
         <if test="limit != null">LIMIT #{limit}</if>
     </select>
+    <!--
+        한 구매 항목의 이력. 표시 규칙(라벨·상세 필드)은 히스토리 화면과 같은 HistoryEntry를 쓴다.
+        히스토리 목록과 달리 분리·요리로 생긴 행도 그대로 남겨 항목에 일어난 일을 빠짐없이 준다.
+    -->
+    <select id="findForItem" resultType="com.euiseon.friger.history.dto.HistoryEntry">
+        SELECT h.history_id, h.food_id, COALESCE(h.recorded_food_name,m.food_name) AS food_name, h.action_type,
+            h.previous_storage_type, h.new_storage_type, h.quantity_text, h.created_at, h.changes_text,
+            m.master_id AS current_master_id, m.food_name AS current_food_name,
+            linked.source_name AS merged_from_name, linked.target_name AS merged_into_name,
+            NULL::integer AS merged_item_count,
+            (h.action_type='MERGE') AS item_moved,
+            h.after_quantity_amount, linked.target_id AS merged_target_id, h.cooking_id
+        FROM food_history h JOIN food_item f ON f.food_id=h.food_id
+        JOIN food_master m ON m.master_id=f.master_id AND m.user_id=#{_userId,jdbcType=BIGINT}
+        LEFT JOIN food_item_move_receipt linked ON h.action_type='MERGE' AND linked.user_id=h.user_id
+            AND linked.food_id=h.food_id AND linked.request_id=h.operation_id
+        WHERE h.user_id=#{_userId,jdbcType=BIGINT} AND h.food_id=#{foodId,jdbcType=BIGINT}
+        UNION ALL
+        SELECT NULL::bigint, r.food_id, r.source_name, 'MERGE',
+            NULL::varchar, NULL::varchar, NULL::varchar, r.created_at,
+            '음식명: ' || r.source_name || ' (#' || r.source_id || ') → ' || r.target_name || ' (#' || r.target_id || ')',
+            m.master_id, m.food_name, r.source_name, r.target_name, NULL::integer, TRUE, NULL::numeric, r.target_id, NULL::uuid
+        FROM food_item_move_receipt r JOIN food_item f ON f.food_id=r.food_id
+        JOIN food_master m ON m.master_id=f.master_id AND m.user_id=#{_userId,jdbcType=BIGINT}
+        WHERE r.user_id=#{_userId,jdbcType=BIGINT} AND r.food_id=#{foodId,jdbcType=BIGINT}
+            AND NOT EXISTS (SELECT 1 FROM food_history recorded WHERE recorded.user_id=r.user_id
+                AND recorded.food_id=r.food_id AND recorded.operation_id=r.request_id AND recorded.action_type='MERGE')
+        ORDER BY created_at DESC, history_id DESC NULLS LAST
+    </select>
+
     <sql id="categoryStates">
         <choose><when test="categoryBefore != null">
             jsonb_build_object('master_id', #{categoryBefore.masterId}, 'label', CAST(#{categoryBefore.category,jdbcType=VARCHAR} AS text),

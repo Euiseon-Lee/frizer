@@ -22,3 +22,7 @@ services:
         value: frizer
       - key: FRIZER_LOGIN_PASSWORD
         generateValue: true
+      - key: FRIZER_API_TOKEN
+        sync: false
+      - key: FRIZER_API_USER
+        value: frizer

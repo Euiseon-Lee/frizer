@@ -75,9 +75,11 @@ class ApiIntegrationTest {
 
     @BeforeEach void clean() {
         SecurityContextHolder.clearContext();
+        // 취소 이력은 자기 자신을 참조하고, 이력은 요리 기록을 참조한다(FK). 삭제 순서를 지킨다.
+        jdbc.update("DELETE FROM food_history WHERE reversal_of_history_id IS NOT NULL");
         for (String table : List.of("food_delete_receipt", "food_quantity_receipt", "food_registration_receipt",
-                "food_item_move_receipt", "food_merge_receipt", "food_split_receipt", "cooking_correction_receipt",
-                "cooking_ingredient", "cooking_record", "food_history", "food_item", "food_master"))
+                "food_item_move_receipt", "food_merge_receipt", "food_split_receipt", "food_history",
+                "cooking_correction_receipt", "cooking_ingredient", "cooking_record", "food_item", "food_master"))
             jdbc.update("DELETE FROM " + table);
         jdbc.update("DELETE FROM app_user WHERE user_id<>1");
         jdbc.update("UPDATE app_user SET login_id='owner',enabled=true,role='USER' WHERE user_id=1");

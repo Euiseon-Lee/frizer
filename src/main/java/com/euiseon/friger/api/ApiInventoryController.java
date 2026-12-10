@@ -121,6 +121,15 @@ public class ApiInventoryController {
         return views.detail(id);
     }
 
+    /**
+     * 구매 항목 한 건의 전체 이력(등록·수정·소비·폐기·취소·분리·요리·병합)을 최신 순으로 준다.
+     * 종료(DEPLETED)된 항목도 같은 경로로 확인할 수 있다.
+     */
+    @GetMapping("/inventory/{id}/history")
+    public ApiViews.HistoryList history(@PathVariable long id) {
+        return views.itemHistory(id);
+    }
+
     /** 새 음식 등록 또는 기존 음식(masterId)에 추가 구매. */
     @PostMapping("/inventory")
     public ResponseEntity<ApiViews.ItemDetail> create(@RequestBody ApiRequests.RegisterRequest request,

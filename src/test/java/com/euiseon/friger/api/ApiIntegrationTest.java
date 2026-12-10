@@ -418,6 +418,108 @@ class ApiIntegrationTest {
         assertThatCount("SELECT count(*) FROM cooking_record", 0);
     }
 
+    @Test void historyListsEveryChangeForTheItemNewestFirst() throws Exception {
+        long id = registerAndRead(food("우유", "FRIDGE", "2", "개", null));
+        long version = detail(id).path("quantity").path("version").asLong();
+        var consumed = json.readTree(mvc.perform(api(post("/api/v1/inventory/" + id + "/quantity")).content("""
+                        {"action":"CONSUME","version":%d,"quantity":1,"remainingOpening":"UNOPENED"}
+                        """.formatted(version)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        long historyId = consumed.path("historyId").asLong();
+
+        // 등록과 소비가 최신 순으로 오고, 수량을 바꾼 기록에는 변화량·잔량이 붙는다.
+        mvc.perform(api(get("/api/v1/inventory/" + id + "/history")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.itemId").value((int) id))
+                .andExpect(jsonPath("$.status").value("ACTIVE"))
+                .andExpect(jsonPath("$.quantity.lastHistoryId").value((int) historyId))
+                .andExpect(jsonPath("$.quantity.cancellable").value(true))
+                .andExpect(jsonPath("$.events.length()").value(2))
+                .andExpect(jsonPath("$.events[0].historyId").value((int) historyId))
+                .andExpect(jsonPath("$.events[0].action").value("CONSUME"))
+                .andExpect(jsonPath("$.events[0].actionLabel").value("소비"))
+                .andExpect(jsonPath("$.events[0].changeText").value("-1개"))
+                .andExpect(jsonPath("$.events[0].remainingText").value("1개"))
+                .andExpect(jsonPath("$.events[0].foodName").value("우유"))
+                .andExpect(jsonPath("$.events[0].cancellable").value(true))
+                .andExpect(jsonPath("$.events[0].changes[0].label").value("수량"))
+                .andExpect(jsonPath("$.events[0].merge").doesNotExist())
+                .andExpect(jsonPath("$.events[1].action").value("CREATE"))
+                .andExpect(jsonPath("$.events[1].actionLabel").value("등록"))
+                .andExpect(jsonPath("$.events[1].quantityText").value("2개"));
+
+        String updatedAt = detail(id).path("item").path("updatedAt").asText();
+        mvc.perform(api(patch("/api/v1/inventory/" + id)).content("""
+                        {"storageType":"ROOM","expectedUpdatedAt":"%s"}
+                        """.formatted(updatedAt)))
+                .andExpect(status().isOk());
+
+        // 보관 위치만 바꾼 수정도 이력에 남고, 그 뒤에는 마지막 수량 처리를 되돌릴 수 없다(화면과 같은 규칙).
+        mvc.perform(api(get("/api/v1/inventory/" + id + "/history")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.events.length()").value(3))
+                .andExpect(jsonPath("$.events[0].action").value("UPDATE"))
+                .andExpect(jsonPath("$.events[0].actionLabel").value("수정"))
+                .andExpect(jsonPath("$.events[0].storageBefore").value("FRIDGE"))
+                .andExpect(jsonPath("$.events[0].storageBeforeLabel").value("냉장실"))
+                .andExpect(jsonPath("$.events[0].storageAfter").value("ROOM"))
+                .andExpect(jsonPath("$.events[0].storageAfterLabel").value("실온"))
+                .andExpect(jsonPath("$.events[0].changes[*].label", hasItem("보관 위치")))
+                .andExpect(jsonPath("$.events[0].cancellable").value(false))
+                .andExpect(jsonPath("$.quantity.cancellable").value(false));
+    }
+
+    @Test void historyOfDepletedItemKeepsItsConsumption() throws Exception {
+        long id = registerAndRead(food("감자", "FRIDGE", "2", "개", null));
+        long version = detail(id).path("quantity").path("version").asLong();
+        mvc.perform(api(post("/api/v1/inventory/" + id + "/quantity")).content("""
+                        {"action":"CONSUME","version":%d,"quantity":2}
+                        """.formatted(version)))
+                .andExpect(status().isOk());
+
+        mvc.perform(api(get("/api/v1/inventory/" + id + "/history")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DEPLETED"))
+                .andExpect(jsonPath("$.quantity.cancellable").value(true))
+                .andExpect(jsonPath("$.events.length()").value(2))
+                .andExpect(jsonPath("$.events[0].action").value("CONSUME"))
+                .andExpect(jsonPath("$.events[0].changeText").value("-2개"))
+                .andExpect(jsonPath("$.events[0].remainingText").value("0개"))
+                .andExpect(jsonPath("$.events[0].cancellable").value(true));
+    }
+
+    @Test void historyIncludesTheCookingThatUsedTheItem() throws Exception {
+        long potato = registerAndRead(food("감자", "FRIDGE", "3", "개", null));
+        long version = json.readTree(mvc.perform(api(get("/api/v1/cooking/choices")))
+                        .andReturn().getResponse().getContentAsString())
+                .get(0).path("version").asLong();
+        String cookingId = json.readTree(mvc.perform(api(post("/api/v1/cooking")).content("""
+                        {"foodName":"카레","quantityAmount":2,"quantityUnit":"인분","storageType":"FRIDGE",
+                         "cookedAt":"%s","categoryMajorCode":"dish","categoryMinorCode":"dish_soup",
+                         "ingredients":[{"foodId":%d,"version":%d,"amount":1}]}
+                        """.formatted(LocalDate.now().toString(), potato, version)))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString())
+                .path("cooking").path("id").asText();
+
+        mvc.perform(api(get("/api/v1/inventory/" + potato + "/history")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.events[0].action").value("COOK_OUT"))
+                .andExpect(jsonPath("$.events[0].actionLabel").value("요리"))
+                .andExpect(jsonPath("$.events[0].cookingId").value(cookingId))
+                .andExpect(jsonPath("$.events[0].changeText").value("-1개"))
+                .andExpect(jsonPath("$.events[0].remainingText").value("2개"));
+    }
+
+    @Test void historyNeedsTheTokenAndHidesOtherAccountsItems() throws Exception {
+        mvc.perform(get("/api/v1/inventory/1/history"))
+                .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("AUTH_REQUIRED"));
+        long foreign = foreignItem();
+        mvc.perform(api(get("/api/v1/inventory/" + foreign + "/history")))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mvc.perform(api(get("/api/v1/inventory/999999/history")))
+                .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
     private void assertThatCount(String sql, int expected) {
         org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(sql, Integer.class)).isEqualTo(expected);
     }

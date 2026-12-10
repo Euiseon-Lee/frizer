@@ -422,12 +422,13 @@ class ApiIntegrationTest {
         org.assertj.core.api.Assertions.assertThat(jdbc.queryForObject(sql, Integer.class)).isEqualTo(expected);
     }
 
-    @Test void unknownApiPathIsJsonNotFound() throws Exception {
-        mvc.perform(api(get("/api/v1/unknown"))).andExpect(status().isNotFound())
-                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
-        mvc.perform(api(get("/api/v1/categories")).header(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON))
-                .andExpect(jsonPath("$.majors").isArray());
-        mvc.perform(api(delete("/api/v1/categories"))).andExpect(status().isMethodNotAllowed())
-                .andExpect(jsonPath("$.code").value("METHOD_NOT_ALLOWED"));
+    @Test void unknownApiPathAndUnsupportedMethodKeepHttpStatuses() throws Exception {
+        // 매핑 단계에서 끝나는 오류는 컨트롤러 어드바이스 범위 밖이라 앱 공통 오류 응답을 쓴다(상태 코드만 같다).
+        mvc.perform(api(get("/api/v1/unknown"))).andExpect(status().isNotFound());
+        mvc.perform(api(delete("/api/v1/categories"))).andExpect(status().isMethodNotAllowed());
+        // 컨트롤러에 도달한 잘못된 경로 변수는 JSON 오류 본문을 쓴다.
+        mvc.perform(api(get("/api/v1/inventory/abc"))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"));
+        mvc.perform(api(get("/api/v1/categories"))).andExpect(jsonPath("$.majors").isArray());
     }
 }

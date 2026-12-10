@@ -52,6 +52,10 @@ Render에서는 대시보드의 Environment에 두 값을 넣고 재배포해야
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type: application/json`이 아님 |
 | 500 | `INTERNAL_ERROR` | 서버 오류(내용은 노출하지 않음) |
 
+컨트롤러까지 도달한 요청의 오류는 위 형식이다. 없는 경로(`/api/v1/unknown`)나 지원하지 않는 메서드처럼
+매핑 단계에서 끝나는 요청은 Spring의 일반 오류 응답(JSON이면 `timestamp`·`status`·`error`·`path`)과
+같은 상태 코드를 쓴다.
+
 ## 재고
 
 ### `GET /api/v1/inventory`

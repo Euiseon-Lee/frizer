@@ -39,3 +39,10 @@ server:
   servlet:
     session:
       tracking-modes: cookie
+
+frizer:
+  api:
+    # /api/**의 Bearer 토큰. 비어 있으면 API는 닫힌 상태이며 모든 요청이 401이다.
+    token: ${FRIZER_API_TOKEN:}
+    # 이 토큰으로 인증되는 기존 로그인 계정. 소유권·화면과 같은 계정을 쓴다.
+    user: ${FRIZER_API_USER:frizer}

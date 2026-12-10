@@ -4,7 +4,7 @@
 
 2026-11-08에 격리한 PostgreSQL에 로컬 V30 백업을 복원하고 운영용 이미지로 V31을 적용했다. 음식 그룹·재고·이력의 기존 값이 일치했고 앱의 `/health` 응답은 `ok`였다. 적용 전 로컬 백업은 `build/backups/frizer-before-cooking-final-20261101.dump`에 있다.
 
-최초 작성일: 2026-09-17. 최종 갱신일: 2026-11-01.
+최초 작성일: 2026-09-17. 최종 갱신일: 2026-12-10.
 
 이 문서는 운영 환경을 사용하고 다음 변경을 배포하기 위한 안내다. 날짜별 확인은 해당 시점의 기록이다. 2026-10-11 분류 배포와 승인된 운영 매핑의 최신 결과는 바로 아래 절을 따른다. 비밀번호와 DB 접속 비밀값은 별도로 보관한다.
 
@@ -174,8 +174,12 @@ Render 왼쪽 `Environment`에서 확인한다. DB 접속 계정과 앱 로그�
 | `FRIZER_DB_URL` | Neon 직접 연결 JDBC URL. TLS 인증서 검증 유지 |
 | `FRIZER_DB_USERNAME`, `FRIZER_DB_PASSWORD` | Neon DB 접속 계정 |
 | `FRIZER_LOGIN_USERNAME`, `FRIZER_LOGIN_PASSWORD` | 비어 있는 초기 소유자 계정의 최초 활성화에만 사용 |
+| `FRIZER_API_TOKEN` | `/api/v1` Bearer 토큰. **비어 있으면 API는 닫힌 상태**(모든 `/api/**` 401)이고 화면은 그대로 동작한다 |
+| `FRIZER_API_USER` | 토큰이 인증될 기존 로그인 계정(기본 `frizer`). 그 계정의 소유 데이터만 다룬다 |
 
 이미 생성한 앱 계정의 비밀번호는 DB에 암호화된 해시로 저장된다. `FRIZER_LOGIN_PASSWORD`를 변경해도 기존 계정의 비밀번호는 바뀌지 않는다. 현재 운영 계정은 `choconuna`, `testuser`이며 초기 환경변수의 예전 로그인 이름과 다를 수 있다.
+
+JSON API(`/api/v1`)는 세션이 아니라 `FRIZER_API_TOKEN` Bearer 토큰으로만 열린다. API를 쓰지 않을 때는 값을 비워 두면 API만 닫히고 화면 로그인은 영향이 없다. 토큰을 바꾸면 재배포 없이 다음 요청부터 새 값이 적용된다. 자세한 사용법은 [JSON API](API.md)를 따른다.
 
 앱은 Hikari 3개 이하 연결을 직접 사용한다. Flyway migration과 연결별 시간대 설정 때문에 Neon의 `-pooler` URL을 사용하지 않는다. 기본 인증서를 신뢰하는 Java TLS 팩토리와 `sslmode=verify-full`을 사용하며 TLS 검증을 끄지 않는다. Neon Free의 기본 절전 정책은 유지한다.
 

@@ -1,6 +1,6 @@
 # FR!ZER
 
-최초 작성일: 2026-09-13. 최종 갱신일: 2026-11-22.
+최초 작성일: 2026-09-13. 최종 갱신일: 2026-12-10.
 
 **프리!저 · FR!ZER — 쪼코와 함께하는 1인 가구 식량 재고 관리**
 
@@ -47,6 +47,7 @@ STEP 3(재고 관리 기능)은 2026-09-17 완료했다: 음식 그룹/개별 �
 - [앱의 용어·기본 구조·사용 흐름과 구현 상태](APP_CONCEPTS.md)
 - [수량·소비·폐기·취소](ITEM_QUANTITY_DESIGN.md)
 - [전체·일부 수정과 합치기·분리](ITEM_MOVE_DESIGN.md)
+- [재고·분류·요리 JSON API](API.md)
 - [공통 UI 규격](UI_DESIGN.md)
 - [회귀 검증 범위](TEST_MATRIX.md)
 - [날짜·개봉 상태 정책](DATE_POLICY_DRAFT.md), [일괄 등록 규격](BULK_REGISTRATION.md)

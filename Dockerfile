@@ -9,7 +9,7 @@ COPY settings.gradle build.gradle ./
 COPY gradle ./gradle
 RUN grep -Fq "/gradle-${GRADLE_VERSION}-bin.zip" gradle/wrapper/gradle-wrapper.properties
 COPY src ./src
-RUN --mount=type=cache,target=/root/.gradle /opt/gradle/bin/gradle --no-daemon bootJar
+RUN --mount=type=cache,target=/root/.gradle /opt/gradle/bin/gradle --no-daemon --max-workers=2 bootJar
 
 FROM eclipse-temurin:21-jre-jammy AS runtime
 RUN apt-get update && apt-get install -y --no-install-recommends curl \

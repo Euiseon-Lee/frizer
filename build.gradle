@@ -14,6 +14,8 @@ java {
 }
 
 repositories {
+    // Render 빌드가 Maven Central에서 429(Too Many Requests)를 받아, Google의 Maven Central 미러를 먼저 본다.
+    maven { url 'https://maven-central.storage-download.googleapis.com/maven2/' }
     mavenCentral()
 }
 
